@@ -1,5 +1,7 @@
 # 文件整理（File Organizer）
 
+<p align="center"><img src="Assets/icon-glass.svg" alt="文件整理 App 图标" width="160"></p>
+
 ## 简介
 
 **文件整理**是一款原生 macOS 文件整理小工具，把日常整理下载目录最常用的三个操作整合成一步到位的流程：**① 移动文件 → ② 重命名文件名 → ③ 删除空文件夹**，支持先预览、再执行，全程实时日志。
@@ -19,7 +21,7 @@
 
 ## 安装使用
 
-1. 从 [Releases](https://github.com/Maritnbk/File-organization/releases) 下载并解压
+1. 从 [Releases](https://github.com/Maritnbk/FileOrganization/releases) 下载并解压
 2. 将 `文件整理.app` 拖入「应用程序」文件夹
 
 > 要求 macOS 14.0 及以上版本。
