@@ -1,0 +1,88 @@
+name: 报告问题
+description: 整理结果不对、文件被改错、或者界面报错
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        谢谢反馈。这个工具的问题几乎都和「路径长什么样」有关，请尽量把目录结构和文件名写清楚（含空格、`@`、中文、点号等特殊字符）。
+
+  - type: input
+    id: version
+    attributes:
+      label: 版本
+      description: 见 `文件整理.app/Contents/Info.plist` 的 `CFBundleShortVersionString` 与 `CFBundleVersion`
+      placeholder: "1.0.0.1（build 2）"
+    validations:
+      required: true
+
+  - type: input
+    id: macos
+    attributes:
+      label: macOS 版本
+      placeholder: "macOS 14.5（23F79）"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: steps
+    attributes:
+      label: 当时开着哪些步骤
+      multiple: true
+      options:
+        - ① 移动文件
+        - ② 重命名文件
+        - ③ 删除空文件夹
+    validations:
+      required: true
+
+  - type: textarea
+    id: tree
+    attributes:
+      label: 整理前的目录结构
+      description: 用代码块贴出来，别只写「我的下载文件夹」
+      render: text
+      placeholder: |
+        ~/Downloads/
+          ad01@movie.mp4
+          子文件夹/
+            ad02@notes.mp4
+          空夹/
+    validations:
+      required: true
+
+  - type: textarea
+    id: settings
+    attributes:
+      label: 设置
+      description: 源和目标是否相同、重命名规则、两个开关的状态
+      render: text
+      placeholder: |
+        源 = 目标
+        规则：ad01@ → 01；ad02@ → 02
+        忽略大小写：开；连同扩展名：关
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望发生什么
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际发生了什么
+      description: 如果界面上有结果提示或图标，也一并说明
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志
+      description: 贴日志区里相关的几行，特别是以 ⚠ 或 ✘ 开头的
+      render: text

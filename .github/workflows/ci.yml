@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # 版本号由 git describe 推导，浅克隆拿不到 tag
+          fetch-depth: 0
+
+      - name: 显示工具链
+        run: |
+          xcodebuild -version
+          swiftc --version
+
+      - name: 自测 + 构建
+        run: ./build.sh test
+
+      - name: 检查产物
+        run: |
+          APP="build/文件整理.app"
+          test -d "$APP" || { echo "没有产出 $APP"; exit 1; }
+          lipo -info "$APP/Contents/MacOS/FileOrganizer"
+          echo "版本：$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")"
+          echo "构建号：$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Contents/Info.plist")"
+          codesign -dv "$APP" 2>&1 | head -3
+
+      - name: 上传 app
+        uses: actions/upload-artifact@v4
+        with:
+          name: FileOrganizer-app
+          path: build/文件整理.app
+          if-no-files-found: error

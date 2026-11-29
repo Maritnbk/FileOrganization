@@ -25,6 +25,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+// MARK: - 运行结果
+
+/// 一次「预览 / 整理」的结局。
+///
+/// 以前这里是「往 `resultText` 里塞字符串，再由视图按 `hasPrefix("整理失败")` 猜图标」，
+/// 改一个字（比如把「整理失败」改成「整理出错」）就会悄悄改掉图标和配色。
+/// 现在状态是枚举、文案是它的载荷，两者不会再脱节。
+enum RunOutcome: Equatable {
+    case idle
+    /// 需要用户先处理的事（没选源文件夹、源文件夹不存在）。
+    case hint(String)
+    /// 正在后台算计划。
+    case preparing(String)
+    case success(String)
+    case stopped(String)
+    /// 算完发现没有可做的事（含「全部被跳过」）。
+    case nothing(String)
+    case failure(String)
+
+    var text: String {
+        switch self {
+        case .idle: return ""
+        case .hint(let t), .preparing(let t), .success(let t),
+             .stopped(let t), .nothing(let t), .failure(let t):
+            return t
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .idle: return ""
+        case .hint, .nothing, .failure: return "exclamationmark.triangle"
+        case .preparing: return "hourglass"
+        case .success: return "checkmark.circle"
+        case .stopped: return "stop.circle"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .failure: return .red
+        case .hint, .stopped: return .orange
+        case .preparing, .nothing: return .secondary
+        case .idle, .success: return .primary
+        }
+    }
+}
+
 // MARK: - 应用模型
 
 @MainActor
@@ -45,6 +93,8 @@ final class AppModel: ObservableObject {
     @Published var renameIncludeExtensions = false
     @Published var renameUppercase = false
     @Published var deleteEmptyEnabled = true
+    /// 删空夹时走废纸篓而不是直接抹掉（D10）。默认开启：误删空文件夹也能拖回来。
+    @Published var deleteToTrash = true
 
     // 重命名规则（无预设；添加后自动保存，重启保留）
     @Published var rules: [RenameRule] {
@@ -57,11 +107,22 @@ final class AppModel: ObservableObject {
 
     // 运行状态
     @Published var isRunning = false
+    /// 已点「停止」，等引擎在下一个操作前收尾（D10）。
+    @Published var isStopping = false
     @Published var logs: [String] = []
-    @Published var resultText = ""
+    /// 本次运行的结局（状态 + 文案），视图据此决定图标与配色。
+    @Published var outcome: RunOutcome = .idle
     @Published var showWarningForMissingSource = false
 
+    // 执行前确认（D10）：文案来自 makePlan，用户看到的就是将要发生的事。
+    @Published var showConfirm = false
+    @Published var confirmMessage = ""
+
     private let fm = FileManager.default
+    private var cancellation: CancellationToken?
+    private var runTask: Task<Void, Never>?
+    /// 正在后台算计划（大文件夹里遍历整棵树要几秒），挡住重复点击。
+    private var isPreparingPlan = false
 
     init() {
         // 读取上次选择（默认空 = 未预设）
@@ -146,73 +207,116 @@ final class AppModel: ObservableObject {
         panel.runModal() == .OK ? panel.url : nil
     }
 
+    /// 「开始整理」按钮：先算一份计划给用户确认，确认后才真正动手（D10）。
+    ///
+    /// 计划在后台算：大文件夹里 `makePlan` 要遍历整棵树，放主线程会卡住界面。
+    func requestRun() {
+        guard !isRunning, !isPreparingPlan else { return }
+        guard !sourceIsEmpty else {
+            outcome = .hint("请先选择源文件夹")
+            return
+        }
+        showWarningForMissingSource = !sourceExists
+        guard sourceExists else {
+            outcome = .hint("源文件夹不存在")
+            return
+        }
+
+        let opts = options()
+        isPreparingPlan = true
+        logs = []
+        outcome = .preparing("正在检查将要整理的内容…")
+
+        Task.detached(priority: .userInitiated) {
+            let engine = OrganizerEngine()
+            // 注意：这里的 planResult 是 Result，不要和 AppModel.outcome（RunOutcome）混为一谈。
+            let planResult: Result<OrganizePlan, Error>
+            do {
+                planResult = .success(try engine.makePlan(opts))
+            } catch {
+                planResult = .failure(error)
+            }
+            await MainActor.run {
+                self.isPreparingPlan = false
+                switch planResult {
+                case .success(let plan):
+                    self.confirmMessage = plan.confirmationText
+                    if plan.isEmpty {
+                        self.outcome = .nothing("没有需要整理的项目")
+                        self.logs = ["没有需要整理的项目：按当前设置，源文件夹里没有可移动、可改名或可清理的内容。"]
+                    } else if plan.ops.isEmpty {
+                        // 全是被跳过的项目：没什么要确认的，但必须把原因说清楚，
+                        // 否则用户只看到「没有需要整理的项目」，不知道是撞名还是规则写错了。
+                        self.outcome = .nothing("没有可执行的项目（\(plan.skipped.count) 项被跳过）")
+                        self.logs = ["没有可执行的项目，以下 \(plan.skipped.count) 项被跳过："]
+                            + plan.skipped
+                    } else {
+                        self.outcome = .idle
+                        self.showConfirm = true
+                    }
+                case .failure(let error):
+                    self.outcome = .failure("整理失败：\(error.localizedDescription)")
+                    self.logs = ["错误：\(error.localizedDescription)"]
+                }
+            }
+        }
+    }
+
     func run(dry: Bool) {
         guard !isRunning else { return }
         guard !sourceIsEmpty else {
-            resultText = "请先选择源文件夹"
+            outcome = .hint("请先选择源文件夹")
             return
         }
         let opts = options()
         let dryRun = dry
+        let token = CancellationToken()
+        cancellation = token
         isRunning = true
-        resultText = ""
+        isStopping = false
+        outcome = .idle
         logs = []
         showWarningForMissingSource = !sourceExists
 
-        Task.detached(priority: .userInitiated) { [weak self] in
-            let engine = OrganizerEngine()
-            var pending: [String] = []
-
-            func flush() {
-                guard !pending.isEmpty else { return }
-                let batch = pending
-                pending = []
-                Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    self.logs.append(contentsOf: batch)
-                }
+        // 引擎在后台跑，日志/预览/结果通过 AsyncThrowingStream 回到主线程。
+        // 这样不再需要「后台线程改可变数组 + 手动 flush 回主线程」，
+        // 日志顺序与 isRunning 的复位都由语言保证（D9）。
+        runTask = Task { @MainActor in
+            defer {
+                isRunning = false
+                isStopping = false
+                cancellation = nil
+                runTask = nil
             }
-
-            engine.log = { line in
-                pending.append(line)
-                if pending.count >= 16 { flush() }
-            }
-
-            if dryRun {
-                engine.log("—— 预览开始（不会改动任何文件）——")
-                do {
-                    let lines = try engine.plan(opts)
-                    pending.append(contentsOf: lines.map { "  \($0)" })
-                    pending.append("—— 预览结束，共 \(lines.count) 条操作 ——")
-                } catch {
-                    pending.append("错误：\(error.localizedDescription)")
-                }
-                flush()
-                await MainActor.run { [weak self] in
-                    guard let self else { return }
-                    self.isRunning = false
-                    self.resultText = "预览完成"
-                }
-            } else {
-                do {
-                    let result = try engine.run(opts)
-                    flush()
-                    await MainActor.run { [weak self] in
-                        guard let self else { return }
-                        self.isRunning = false
-                        self.resultText = result.summary
-                    }
-                } catch {
-                    pending.append("错误：\(error.localizedDescription)")
-                    flush()
-                    await MainActor.run { [weak self] in
-                        guard let self else { return }
-                        self.isRunning = false
-                        self.resultText = "整理失败：\(error.localizedDescription)"
+            do {
+                for try await event in OrganizerEngine.stream(opts, dryRun: dryRun,
+                                                              cancellation: token,
+                                                              trashDeletions: deleteToTrash) {
+                    switch event {
+                    case .log(let line):
+                        logs.append(line)
+                    case .preview(let lines):
+                        logs.append(contentsOf: lines.map { "  \($0)" })
+                    case .finished(let result):
+                        outcome = result.cancelled ? .stopped(result.summary) : .success(result.summary)
                     }
                 }
+                if dryRun { outcome = .success("预览完成") }
+            } catch {
+                logs.append("错误：\(error.localizedDescription)")
+                outcome = dryRun ? .success("预览完成")
+                                 : .failure("整理失败：\(error.localizedDescription)")
             }
         }
+    }
+
+    /// 「停止」：置位取消令牌，引擎在下一个文件操作前停下。
+    /// 已完成的动作保留在磁盘上，未做的项目一个都不动（D10）。
+    func stop() {
+        guard isRunning, !isStopping else { return }
+        isStopping = true
+        cancellation?.cancel()
+        logs.append("⏹ 已请求停止，正在收尾…")
     }
 }
 
@@ -260,6 +364,15 @@ struct ContentView: View {
             buttonsBar
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
+        }
+        // 执行前确认（D10）：文案来自 makePlan，与真正执行的是同一份计划。
+        .confirmationDialog("确认开始整理？", isPresented: $model.showConfirm, titleVisibility: .visible) {
+            Button("开始整理", role: .destructive) { model.run(dry: false) }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text(model.confirmMessage + "\n\n" + (model.deleteToTrash
+                ? "空文件夹会移到废纸篓，可以恢复；移动与改名不可撤销。"
+                : "移动、改名与删除都不可撤销。"))
         }
     }
 
@@ -361,10 +474,18 @@ struct ContentView: View {
                 Toggle("是否包含文件夹", isOn: $model.moveFoldersToo)
                     .font(.footnote)
                     .padding(.leading, 24)
-                Text("把目标文件夹中所有文件（可含文件夹）移动到目标文件夹；同名文件跳过、不覆盖。")
+                Text("把源文件夹中的文件（含子文件夹里的）移动到目标文件夹；同名文件跳过、不覆盖。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .padding(.leading, 24)
+                    .fixedSize(horizontal: false, vertical: true)
+                if model.moveFoldersToo && model.useSameDestination {
+                    Text("当前源与目标相同：文件夹无需移动，此开关仅在指定了不同的目标文件夹时生效。")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .padding(.leading, 24)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         .padding(.vertical, 2)
@@ -408,10 +529,11 @@ struct ContentView: View {
                 }
                 .padding(.leading, 24)
 
-                Text("规则按顺序应用到文件名。留空的规则会被跳过。")
+                Text("规则从上到下依次应用，每条的输出是下一条的输入（不是并列的替换表）。留空的规则会被跳过。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .padding(.leading, 24)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.vertical, 2)
@@ -466,10 +588,17 @@ struct ContentView: View {
             .toggleStyle(.switch)
 
             if model.deleteEmptyEnabled {
-                Text("递归删除源文件夹下所有空文件夹。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Toggle("删除时移到废纸篓（可恢复）", isOn: $model.deleteToTrash)
+                    .font(.footnote)
                     .padding(.leading, 24)
+
+                Text(model.deleteToTrash
+                     ? "递归删除源文件夹下所有空文件夹；删除时移到废纸篓，删错了可以从废纸篓拖回来。"
+                     : "递归删除源文件夹下所有空文件夹；已关闭废纸篓，删除后不可恢复。")
+                    .font(.caption)
+                    .foregroundStyle(model.deleteToTrash ? Color.secondary : Color.orange)
+                    .padding(.leading, 24)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.vertical, 2)
@@ -484,9 +613,10 @@ struct ContentView: View {
                     .controlSize(.small)
                 Text("正在整理…")
                     .foregroundStyle(.secondary)
-            } else if !model.resultText.isEmpty {
-                Image(systemName: model.resultText.hasPrefix("整理失败") || model.resultText.hasPrefix("错误") ? "exclamationmark.triangle" : "checkmark.circle")
-                Text(model.resultText)
+            } else if model.outcome != .idle {
+                Image(systemName: model.outcome.icon)
+                    .foregroundStyle(model.outcome.tint)
+                Text(model.outcome.text)
             } else if model.sourceIsEmpty {
                 Image(systemName: "exclamationmark.triangle")
                 Text("请先选择源文件夹")
@@ -514,14 +644,24 @@ struct ContentView: View {
             .disabled(model.isRunning || model.sourceIsEmpty)
 
             Button {
-                model.run(dry: false)
+                model.requestRun()
             } label: {
                 Label("开始整理", systemImage: "play.fill")
                     .frame(minWidth: 120)
             }
             .buttonStyle(.borderedProminent)
-            .keyboardShortcut(.return, modifiers: [.command])
+            // 原来是 ⌘↩，紧挨 ⌘W/⌘Q 且一键就动文件，误触代价太高（D10）。
+            .keyboardShortcut(.return, modifiers: [.command, .shift])
             .disabled(model.isRunning || model.sourceIsEmpty)
+
+            if model.isRunning {
+                Button(role: .destructive) {
+                    model.stop()
+                } label: {
+                    Label(model.isStopping ? "正在停止…" : "停止", systemImage: "stop.fill")
+                }
+                .disabled(model.isStopping)
+            }
 
             Spacer()
 

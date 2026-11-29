@@ -15,8 +15,10 @@
 - **源/目标文件夹自由选择**：可设置目标文件夹不与源文件夹相同
 - **移动文件**：把子文件夹里的文件全部移动到源文件夹，或移动到自定义目标文件夹；同名文件跳过、绝不覆盖；可选「同时移动文件夹」
 - **清理文件名**：删除替换文件名中的指定文本；重命名规则可自由增删改，支持忽略大小写、是否连同扩展名；另有「字母改为大写」开关
-- **删除空文件夹**：递归删除空文件夹（不删源文件夹本身）
+- **删除空文件夹**：递归删除空文件夹（不删源文件夹本身）；默认移到**废纸篓**，删错了能拖回来
 - **预览+实时日志**：先查看将执行的操作列表，确认无误后再运行；每一步的统计与跳过原因实时显示
+- **执行前确认**：点「开始整理」会先告诉你「将移动 N 项、重命名 N 项、删除 N 个空文件夹、跳过 N 项」，确认后才动手
+- **随时可停**：运行中出现「停止」按钮，点了在下一个文件操作之前停下，已完成的部分保留、没做的原样不动
 
 
 ## 安装使用
@@ -26,17 +28,92 @@
 
 > 要求 macOS 14.0 及以上版本。
 
+**首次打开被拦截怎么办？**
+
+Release 里的 app 是 ad-hoc 签名（没有 Apple 开发者证书、没有公证），macOS 会提示
+「无法验证开发者」。两种办法任选：
+
+- 在 Finder 里**右键**（或按住 Control 点击）→「打开」→ 再点一次「打开」；
+- 或在终端执行：`xattr -dr com.apple.quarantine /Applications/文件整理.app`
+
 ## 源码构建
 
-前置条件：安装 Xcode（或其命令行工具），本仓库使用其自带的 `swiftc` 编译。
+前置条件：**完整 Xcode**（不只是 Command Line Tools）。
+
+> 为什么命令行工具不够：这个 app 用了 SwiftUI 的宏（`@State` 等），宏插件
+> `libSwiftUIMacros.dylib` 只随 Xcode 分发，且在 `Platforms/` 下而不在 toolchain 里。
+> 只装 CommandLineTools 时 `./build.sh` 会明确提示并退出，而不是抛一堆宏错误。
 
 ```bash
 ./build.sh        # 构建 build/文件整理.app（通用二进制 + 玻璃图标 + ad-hoc 签名）
-./build.sh test   # 先运行 headless 自测
+./build.sh test   # 先跑 headless 自测（173 条断言），再构建
 ```
 
+- 版本号自动从 git tag 推导（`v1.0.0` 之后 1 个提交 → `1.0.0.1`，构建号 = 提交数），也可覆盖：
+  `VERSION=1.2.3 BUILD_NUMBER=42 ./build.sh`
 - 图标说明：首次构建会用系统 QuickLook 将 `Assets/icon-glass.svg` 渲染为 1024px PNG 并透明化打包；产物缓存于 `build/icon.png` 与 `build/icon-cache/`，源文件不变时后续构建直接复用
-- 若无法使用 QuickLook，删除 `Assets/icon-glass.svg` 后构建即可跳过图标
+- **图标生成失败不影响构建**：在 SSH / CI 等没有图形会话的环境里 QuickLook 起不来，脚本会打印警告并继续，产出无自定义图标的 app（功能完全一致）
+
+## 测试
+
+```bash
+./build.sh test
+```
+
+173 条断言，覆盖三个步骤的边界情况：重命名作用域（不误改目标文件夹里的旧文件）、
+目标文件夹保护、移动/改名冲突、非法文件名、符号链接、大小写改名回滚、停止信号、
+废纸篓、以及「预览说的 == 执行做的」。测试是 headless 的（不依赖 GUI），
+全部跑在临时目录里。
+
+## 项目结构
+
+```
+Sources/
+  Models.swift    数据模型：OrganizeOptions / FileOp / OrganizePlan / OrganizeResult
+  Steps.swift     三个步骤的纯逻辑：FileTreeScanner / MoveStep / RenameStep / CleanupStep
+  Engine.swift    编排器：makePlan（算）/ run（做）/ stream（UI 事件流）
+  AppMain.swift   SwiftUI 界面
+Tests/            自测（main.swift 过程式断言 + Support.swift 夹具）
+Tools/            图标后处理小工具
+build.sh          一键构建脚本
+```
+
+## 已知限制
+
+- **移动与改名不可撤销**。删空文件夹默认走废纸篓（可恢复），但移动和重命名没有撤销。执行前请先点「预览（干跑）」看一遍，确认框也会告诉你一共要动多少项。
+- **符号链接按链接本身处理，不跟随**。指向目录的链接会被当成文件搬走，链接目标的内容不受影响。
+- **首次访问某些目录会弹授权框**。macOS 14 起，访问「下载」「桌面」「文稿」需要用户确认；如果点过「不允许」，要去「系统设置 → 隐私与安全性 → 文件与文件夹」里重新勾选。
+- **没有公证（notarization）**。Release 里的 app 是 ad-hoc 签名，首次打开会被 Gatekeeper 拦一次，解法见上面的安装说明。
+- **不做 App Sandbox**。这是有意的：沙箱下无法在任意用户选择的目录之间移动文件，除非逐个目录授权，体验会差很多。
+- **iCloud 未下载的文件不会被处理**。它们显示为隐藏的 `.文件名.icloud` 占位文件，移动与重命名都会跳过（隐藏文件一律不动）；含这类文件的文件夹也不会被当成空文件夹删掉。想让它们参与整理，先下载完再跑。
+- **只处理本地磁盘**。网络卷、外置卷、Time Machine 快照目录都没测过，别拿重要数据试。
+- **不支持正则表达式**。重命名规则是字面量替换（可忽略大小写），从上到下依次应用。
+
+## 常见问题
+
+**构建报 `external macro implementation type 'SwiftUIMacros.StateMacro' could not be found`**
+
+编译器起不来宏插件，两种原因：
+
+1. 只装了 CommandLineTools → 装完整 Xcode；
+2. 当前 shell 已被外层沙箱限制（部分 CI、容器、受限终端）→ 脚本会自动改用
+   `-disable-sandbox` 重试。仍失败时可手动加参数：
+
+   ```bash
+   swiftc -disable-sandbox \
+     -plugin-path /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib/swift/host/plugins \
+     ...
+   ```
+
+**为什么「同时移动文件夹」在源=目标时没反应？**
+
+此时文件本来就在目标文件夹里，文件夹不需要移动。界面会显示提示，日志也会说明，
+不会静默跳过。
+
+## 更多
+
+- [更新日志](CHANGELOG.md)——每一版改了什么
+- [参与贡献](CONTRIBUTING.md)——构建方式、测试写法、提交前检查清单
 
 ## 开源协议
 

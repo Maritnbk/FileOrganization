@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 使用问题 / 怎么用
+    url: https://github.com/Maritnbk/FileOrganization#常见问题
+    about: 先看 README 的「常见问题」与「已知限制」，多数情况那里有答案
+  - name: 想自己改代码
+    url: https://github.com/Maritnbk/FileOrganization/blob/main/CONTRIBUTING.md
+    about: 构建方式、测试写法、提交前检查清单

@@ -1,0 +1,43 @@
+name: 功能建议
+description: 希望增加或改进某个功能
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        这个工具刻意保持「小而专」：移动、重命名、删空夹三件事做好就够了。
+        提建议时说说你**实际的工作流**，比说「加个 XX 功能」有用得多。
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: 你现在遇到的问题
+      description: 描述你整理文件时的真实场景，不是解决方案
+      placeholder: |
+        我每周要把相机里的照片按日期分到不同文件夹，现在只能先全移到一起再手动分。
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 你希望它怎么做
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 你现在怎么绕过
+      description: 用什么别的工具、或者手动怎么处理
+
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: 确认
+      options:
+        - label: 这个建议不需要引入第三方依赖
+          required: false
+        - label: 这个建议不要求 App 常驻后台或访问网络
+          required: false
