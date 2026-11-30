@@ -105,14 +105,14 @@ echo "==> 编译 arm64 版本…"
 swiftc_compile "${COMMON_ARGS[@]}" \
   -parse-as-library \
   -target "arm64-apple-macosx$MIN_MACOS" \
-  Sources/Models.swift Sources/Steps.swift Sources/Engine.swift Sources/AppMain.swift \
+  Sources/Models.swift Sources/Steps.swift Sources/DesignTokens.swift Sources/Engine.swift Sources/AppMain.swift \
   -o "$TMP_BIN/arm64"
 
 echo "==> 编译 x86_64 版本…"
 swiftc_compile "${COMMON_ARGS[@]}" \
   -parse-as-library \
   -target "x86_64-apple-macosx$MIN_MACOS" \
-  Sources/Models.swift Sources/Steps.swift Sources/Engine.swift Sources/AppMain.swift \
+  Sources/Models.swift Sources/Steps.swift Sources/DesignTokens.swift Sources/Engine.swift Sources/AppMain.swift \
   -o "$TMP_BIN/x86_64"
 
 echo "==> 合并为通用二进制…"

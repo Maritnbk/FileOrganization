@@ -37,12 +37,20 @@ swiftc -sdk "$(xcrun --sdk macosx --show-sdk-path)" \
 | `Sources/Models.swift` | 数据模型与纯值类型：`OrganizeOptions`、`FileOp`、`OrganizePlan`、`OrganizeResult`、`CancellationToken` | 任何文件系统操作、任何 UI |
 | `Sources/Steps.swift` | 三个步骤的纯逻辑：`FileTreeScanner`（扫盘）、`MoveStep`、`RenameStep`、`CleanupStep`，以及 `VirtualFS`（把「已搬走/已到达」叠加到磁盘视图上） | 日志输出、`Task` |
 | `Sources/Engine.swift` | 编排：`makePlan`（算）、`run`（做）、`stream`（给 UI 的事件流） | 具体的移动/改名细节（在 Steps 里） |
-| `Sources/AppMain.swift` | SwiftUI 界面与 `AppModel`（`@MainActor`） | 文件系统操作 |
+| `Sources/DesignTokens.swift` | 界面常量：`Metric`（尺寸）、`Typography`（字体）、`Palette`（页面/卡片两个结构色） | 任何视图、任何逻辑 |
+| `Sources/AppMain.swift` | SwiftUI 界面与 `AppModel`（`@MainActor`） | 文件系统操作、写死的数字 |
 | `Tests/` | 自测 | — |
 | `build.sh` | 构建脚本 | — |
 
 **核心不变量**：`plan()` 报出来的条目数必须等于 `run()` 的 `moved + renamed + deletedEmptyFolders + skipped.count`。
 这条由 `test15_plan_invariant_across_scenarios` 守着，动这两条路径时务必让它保持绿。
+
+**界面约定**：
+
+- 尺寸、字号一律取 `Metric` / `Typography` 里的常量，不要在视图里写 `.padding(6)` 这类裸数字——改比例时才能一处改完。
+- 颜色只走语义色（`.primary` / `.secondary` / `Color.accentColor` / `Color(nsColor: .separatorColor)`）或 `Palette.page` / `Palette.card`；**不要写十六进制**，否则深色模式要维护两套。
+- 卡片外观统一用 `.cardSurface()`（`CardSurface` 修饰符），不要再引入 `Form(.grouped)`——它会统一改写内边距，让卡片内部排布失控。
+- 改界面后请**用真实窗口截图确认**，别只看预览：`ImageRenderer` 画不出 `TextField` / `Toggle` / `Form`，会给你一张几乎空白的图（详见《界面美化方案.md》11.2）。
 
 ## 加一条测试
 

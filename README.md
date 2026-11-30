@@ -10,6 +10,9 @@
 - 通用二进制（Apple Silicon + Intel），支持 macOS 14.0+
 - 玻璃质感图标，贴合 macOS 26（Tahoe）设计语言
 
+<p align="center"><img src="docs/ui/01-ready-light.png" alt="文件整理主界面" width="600"></p>
+
+
 ## 功能特性
 
 - **源/目标文件夹自由选择**：可设置目标文件夹不与源文件夹相同
