@@ -14,7 +14,7 @@
 ## 构建与测试
 
 ```bash
-./build.sh test   # 先跑 173 条断言，再构建 build/文件整理.app
+./build.sh test   # 先跑 172 条断言，再构建 build/文件整理.app
 ./build.sh        # 只构建
 ```
 
@@ -51,6 +51,7 @@ swiftc -sdk "$(xcrun --sdk macosx --show-sdk-path)" \
 - 颜色只走语义色（`.primary` / `.secondary` / `Color.accentColor` / `Color(nsColor: .separatorColor)`）或 `Palette.page` / `Palette.card`；**不要写十六进制**，否则深色模式要维护两套。
 - 卡片外观统一用 `.cardSurface()`（`CardSurface` 修饰符），不要再引入 `Form(.grouped)`——它会统一改写内边距，让卡片内部排布失控。
 - 改界面后请**用真实窗口截图确认**，别只看预览：`ImageRenderer` 画不出 `TextField` / `Toggle` / `Form`，会给你一张几乎空白的图（详见《界面美化方案.md》11.2）。
+- 窗口是**左右分栏**（左＝步骤设置，右＝预览与日志），比例存在 `@AppStorage("settingsPaneSplitRatio")`。调左右宽度时走 `Metric`，左栏最小 380pt、右栏最小 280pt 是硬下界（再窄左栏的规则行会被挤压、右栏日志无法阅读），改动前先看 `界面布局改版方案-左右分栏.md`。
 
 ## 加一条测试
 

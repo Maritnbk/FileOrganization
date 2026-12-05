@@ -10,10 +10,12 @@ struct FileOrganizerApp: App {
         WindowGroup {
             ContentView()
                 .environmentObject(model)
-                .frame(minWidth: 680, minHeight: 620)
+                // 左右分栏后最小宽度需要抬到 800：再窄左栏的规则行（查找框 200 + 替换框 + Aa + 叉）
+                // 会被压到「替换为」只剩一个小方块。
+                .frame(minWidth: 800, minHeight: 560)
         }
-        // 默认开一个能完整看到三张步骤卡和日志区的尺寸；仍可自由缩放，最小尺寸不变。
-        .defaultSize(width: 720, height: 880)
+        // 默认开一个能让左栏完整放下三张步骤卡、右栏装得下日志的尺寸；仍可自由缩放，最小尺寸见上。
+        .defaultSize(width: 900, height: 680)
         .windowResizability(.contentMinSize)
     }
 }
@@ -327,34 +329,38 @@ final class AppModel: ObservableObject {
 struct ContentView: View {
     @EnvironmentObject private var model: AppModel
 
-    // 分割比例（记忆，重启后保持）
-    @AppStorage("settingsLogSplitRatio") private var splitRatio: Double = 0.68
-    private let topPaneMinHeight: CGFloat = 240
-    private let logPaneMinHeight: CGFloat = 100
+    // 左右分栏的比例（记忆，重启后保持）
+    //
+    // key 换成了 settingsPaneSplitRatio：老版本存的是上下布局的 0.68，语义完全不同，
+    // 沿用同一个 key 会把「上方面板高度占比」当成「左栏宽度占比」，让左栏莫名偏窄。
+    @AppStorage("settingsPaneSplitRatio") private var splitRatio: Double = 0.64
+    private let leftPaneMinWidth: CGFloat = 380
+    private let rightPaneMinWidth: CGFloat = 280
 
     var body: some View {
         VStack(spacing: 0) {
-            // 可拖拽分割条：上方=步骤设置，下方=日志/预览；按住分隔处拖动分配占比，比例自动记住
+            // 左 = 步骤设置，右 = 预览与日志；按住中间的分割条左右拖动，比例自动记住
             GeometryReader { geo in
-                let total = geo.size.height
-                let minTopRatio = topPaneMinHeight / total
-                let minBottomRatio = logPaneMinHeight / total
-                let clampedRatio: CGFloat = total > topPaneMinHeight + logPaneMinHeight
-                    ? min(max(splitRatio, minTopRatio), 1 - minBottomRatio)
-                    : 0.5
-                VStack(spacing: 0) {
+                let total = geo.size.width
+                let minLeftRatio = leftPaneMinWidth / total
+                let minRightRatio = rightPaneMinWidth / total
+                let clampedRatio: CGFloat = total > leftPaneMinWidth + rightPaneMinWidth
+                    ? min(max(splitRatio, minLeftRatio), 1 - minRightRatio)
+                    : 0.64
+                HStack(spacing: 0) {
                     settingsPane
-                        .frame(height: clampedRatio * total)
+                        .frame(width: clampedRatio * total)
 
-                    DraggableDivider(ratio: $splitRatio,
-                                     totalHeight: total,
-                                     topMin: topPaneMinHeight,
-                                     bottomMin: logPaneMinHeight)
+                    VSplitter(ratio: $splitRatio,
+                              totalWidth: total,
+                              leftMin: leftPaneMinWidth,
+                              rightMin: rightPaneMinWidth)
 
                     consoleCard
-                        .padding(.horizontal, Metric.windowPadding)
-                        .padding(.bottom, 12)
-                        .frame(maxHeight: .infinity)
+                        .padding(.trailing, Metric.windowPadding)
+                        .padding(.vertical, 14)
+                        .frame(maxWidth: .infinity)
+                        .background(Palette.page)
                 }
             }
 
@@ -386,9 +392,10 @@ struct ContentView: View {
                     step3Card.cardSurface()
                 }
             }
-            .padding(.horizontal, Metric.windowPadding)
-            .padding(.top, 14)
-            .padding(.bottom, 14)
+            // 左栏右侧留给分割条，只留 12；左边与窗口留 20 的标准内边距。
+            .padding(.leading, Metric.windowPadding)
+            .padding(.trailing, 12)
+            .padding(.vertical, 14)
         }
         .background(Palette.page)
     }
@@ -889,15 +896,16 @@ extension View {
     func cardSurface() -> some View { modifier(CardSurface()) }
 }
 
-/// 可拖拽分割条：按住拖动调整上下窗格占比，比例通过 Binding 实时写回（由 @AppStorage 持久化）。
+/// 可拖拽的左右分割条：按住拖动调整左栏（设置）与右栏（预览与日志）的宽度占比，
+/// 比例通过 Binding 实时写回（由 @AppStorage 持久化）。
 ///
-/// 原来是一条 7pt 的实心灰条，像把窗口劈开的一道缝；现在只占 5pt、平时是一条淡淡的胶囊，
-/// 鼠标移上去才变明显，拖动时变成强调色。
-private struct DraggableDivider: View {
+/// 和原来的上下分割条是同一个交互，只换了轴：胶囊从横的变成竖的、光标从 resizeUpDown
+/// 换成 resizeLeftRight、比例算的是宽度而不是高度。
+private struct VSplitter: View {
     @Binding var ratio: Double
-    let totalHeight: CGFloat
-    let topMin: CGFloat
-    let bottomMin: CGFloat
+    let totalWidth: CGFloat
+    let leftMin: CGFloat
+    let rightMin: CGFloat
 
     @State private var dragStartRatio: Double = 0
     @State private var isDragging = false
@@ -909,13 +917,14 @@ private struct DraggableDivider: View {
             Capsule()
                 .fill(isDragging ? Color.accentColor.opacity(0.85)
                                  : Color.secondary.opacity(isHovering ? 0.55 : 0.22))
-                .frame(width: 40, height: 3)
+                .frame(width: 3, height: 40)
         }
-        .frame(height: 5)
+        .frame(width: 5)
+        .frame(maxHeight: .infinity)
         .contentShape(Rectangle().inset(by: -6))
         .onHover { hovering in
             isHovering = hovering
-            hovering ? NSCursor.resizeUpDown.push() : NSCursor.pop()
+            hovering ? NSCursor.resizeLeftRight.push() : NSCursor.pop()
         }
         .gesture(
             DragGesture(minimumDistance: 0)
@@ -924,17 +933,17 @@ private struct DraggableDivider: View {
                         isDragging = true
                         dragStartRatio = ratio
                     }
-                    let minRatio = Double(topMin) / Double(totalHeight)
-                    let maxRatio = 1 - Double(bottomMin) / Double(totalHeight)
-                    let newRatio = (dragStartRatio * Double(totalHeight)
-                                    + Double(value.startLocation.y)
-                                    + Double(value.translation.height)) / Double(totalHeight)
+                    let minRatio = Double(leftMin) / Double(totalWidth)
+                    let maxRatio = 1 - Double(rightMin) / Double(totalWidth)
+                    let newRatio = (dragStartRatio * Double(totalWidth)
+                                    + Double(value.startLocation.x)
+                                    + Double(value.translation.width)) / Double(totalWidth)
                     ratio = min(max(newRatio, minRatio), maxRatio)
                 }
                 .onEnded { _ in
                     isDragging = false
                 }
         )
-        .help("拖动调整设置区与日志区比例（自动记住）")
+        .help("拖动调整设置区与日志区的宽度（自动记住）")
     }
 }
