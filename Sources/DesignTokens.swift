@@ -115,7 +115,6 @@ enum Metric {
     static let checkSize: CGFloat = 16
 
     static let planListMaxHeight: CGFloat = 320
-    static let logListMaxHeight: CGFloat = 92
     static let logMinHeight: CGFloat = 96
     static let logDefaultHeight: CGFloat = 132
     static let logMaxHeight: CGFloat = 360

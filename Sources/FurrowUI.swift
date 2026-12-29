@@ -859,15 +859,14 @@ struct ContentView: View {
                         }
                         .padding(.horizontal, Metric.sheetPadding)
                     }
-                    .frame(maxHeight: Metric.logListMaxHeight)
                     .onChange(of: model.logs.count) { _, newCount in
                         guard newCount > 0 else { return }
                         withAnimation(.easeOut(duration: 0.18)) {
                             proxy.scrollTo(newCount - 1, anchor: .bottom)
                         }
                     }
-                    .frame(maxHeight: .infinity)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .padding(.bottom, 12)
             }
         }
