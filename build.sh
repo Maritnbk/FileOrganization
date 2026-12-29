@@ -105,18 +105,25 @@ echo "==> 编译 arm64 版本…"
 swiftc_compile "${COMMON_ARGS[@]}" \
   -parse-as-library \
   -target "arm64-apple-macosx$MIN_MACOS" \
-  Sources/Models.swift Sources/Steps.swift Sources/DesignTokens.swift Sources/Engine.swift Sources/AppMain.swift \
+  Sources/Models.swift Sources/Steps.swift Sources/DesignTokens.swift Sources/Engine.swift Sources/FurrowUI.swift Sources/AppMain.swift \
   -o "$TMP_BIN/arm64"
 
 echo "==> 编译 x86_64 版本…"
 swiftc_compile "${COMMON_ARGS[@]}" \
   -parse-as-library \
   -target "x86_64-apple-macosx$MIN_MACOS" \
-  Sources/Models.swift Sources/Steps.swift Sources/DesignTokens.swift Sources/Engine.swift Sources/AppMain.swift \
+  Sources/Models.swift Sources/Steps.swift Sources/DesignTokens.swift Sources/Engine.swift Sources/FurrowUI.swift Sources/AppMain.swift \
   -o "$TMP_BIN/x86_64"
 
 echo "==> 合并为通用二进制…"
 "$LIPO" -create "$TMP_BIN/arm64" "$TMP_BIN/x86_64" -output "$OUT_APP/Contents/MacOS/$EXEC_NAME"
+
+echo "==> 复制 Red Hat 字体（Furrow 主题排版）…"
+if [[ -d Resources/Fonts ]]; then
+  mkdir -p "$OUT_APP/Contents/Resources/Fonts"
+  cp Resources/Fonts/*.ttf "$OUT_APP/Contents/Resources/Fonts/" 2>/dev/null || true
+  cp Resources/Fonts/OFL.txt "$OUT_APP/Contents/Resources/Fonts/OFL.txt" 2>/dev/null || true
+fi
 
 echo "==> 生成 App 图标（macOS 26 玻璃质感）…"
 # 图标缓存：首次（或 SVG/后处理工具变化时）才重新生成，之后直接复用
@@ -157,7 +164,11 @@ build_icon() {
 
   qlmanage -t -s 1024 -o "$BUILD_DIR" "$ICON_SRC" >/dev/null 2>&1 || true
   if [[ ! -f "$rendered" ]]; then
-    echo "    QuickLook 无法渲染 SVG（没有图形会话，或被沙箱限制）"
+    # 无图形会话 / 受限沙箱里 qlmanage 可能返回空；sips 的 SVG 栅格化可作为后备。
+    sips -s format png "$ICON_SRC" --out "$rendered" >/dev/null 2>&1 || true
+  fi
+  if [[ ! -f "$rendered" ]]; then
+    echo "    QuickLook 与 sips 都无法渲染 SVG"
     return 1
   fi
 
@@ -228,6 +239,8 @@ cat > "$OUT_APP/Contents/Info.plist" <<PLIST
 	<string>$MIN_MACOS</string>
 	<key>CFBundleIconFile</key>
 	<string>$ICON_NAME</string>
+	<key>ATSApplicationFontsPath</key>
+	<string>Fonts</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 </dict>

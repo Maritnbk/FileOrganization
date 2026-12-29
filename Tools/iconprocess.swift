@@ -4,8 +4,9 @@ import ImageIO
 import UniformTypeIdentifiers
 
 // iconprocess：把渲染出的 SVG PNG 处理成 App 图标成品。
-// 1) 按圆角矩形（macOS 图标外形）把外部像素 Alpha 清 0（qlmanage/WebKit 会渲染不透明白底）；
-// 2) 输出带透明通道的 PNG。
+// 1) 先铺不透明白底，再叠 SVG 渲染图（sips 回退会保留半透明玻璃层，Finder 会透出灰底）；
+// 2) 按圆角矩形（macOS 图标外形）把外部像素 Alpha 清 0；
+// 3) 输出带透明通道的 PNG。
 //
 // 用法: iconprocess <输入.png> <输出.png> [原点x 原点y 宽 高 圆角]  (默认 12 12 1000 1000 226，1024 画布)
 
@@ -33,6 +34,8 @@ let ctx = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8,
                     bytesPerRow: W * 4,
                     space: CGColorSpaceCreateDeviceRGB(),
                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+ctx.fill(CGRect(x: 0, y: 0, width: W, height: H))
 ctx.draw(img, in: CGRect(x: 0, y: 0, width: W, height: H))
 let data = ctx.data!.assumingMemoryBound(to: UInt8.self)
 

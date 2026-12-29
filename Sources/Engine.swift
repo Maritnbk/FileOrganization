@@ -267,9 +267,8 @@ final class OrganizerEngine: @unchecked Sendable {
 
     // MARK: - 预览（干跑，不改动任何文件）
 
-    /// 把计划格式化成人类可读的文本。这里只做排版，不做任何决策。
-    func plan(_ opts: OrganizeOptions) throws -> [String] {
-        let sections = try makeSections(opts)
+    /// 把分步骤计划排版成预览文本。这里只做排版，不做任何决策。
+    private func previewLines(_ sections: PlanSections, opts: OrganizeOptions) -> [String] {
         let landing = landingFolder(for: opts)
         let sameRoot = scanner.isSameFolder(landing, opts.source)
         var lines: [String] = []
@@ -305,6 +304,20 @@ final class OrganizerEngine: @unchecked Sendable {
         return lines
     }
 
+    /// 把计划格式化成人类可读的文本。
+    func plan(_ opts: OrganizeOptions) throws -> [String] {
+        let sections = try makeSections(opts)
+        return previewLines(sections, opts: opts)
+    }
+
+    /// 一次扫描同时拿到结构化计划和预览文本。
+    /// 原生界面需要展示统计与计划清单，避免为了两份数据重复遍历目录。
+    func planWithPreview(_ opts: OrganizeOptions) throws -> (plan: OrganizePlan, lines: [String]) {
+        let sections = try makeSections(opts)
+        let plan = OrganizePlan(ops: sections.ops, skipped: sections.skipped)
+        return (plan, previewLines(sections, opts: opts))
+    }
+
     // MARK: - 流式接口（D9）
 
     /// 后台执行并把日志、预览、结果作为事件流交给调用方。
@@ -329,9 +342,10 @@ final class OrganizerEngine: @unchecked Sendable {
                 do {
                     if dryRun {
                         continuation.yield(.log("—— 预览开始（不会改动任何文件）——"))
-                        let lines = try engine.plan(opts)
-                        continuation.yield(.preview(lines))
-                        continuation.yield(.log("—— 预览结束，共 \(lines.count) 条操作 ——"))
+                        let result = try engine.planWithPreview(opts)
+                        continuation.yield(.preview(result.lines))
+                        let total = result.plan.ops.count + result.plan.skipped.count
+                        continuation.yield(.log("—— 预览结束，共 \(total) 条操作 ——"))
                     } else {
                         continuation.yield(.finished(try engine.run(opts)))
                     }

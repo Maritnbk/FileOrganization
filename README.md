@@ -9,9 +9,25 @@
 - 原生 SwiftUI 编写，无第三方依赖，无需 Xcode 工程即可用脚本一键构建
 - 通用二进制（Apple Silicon + Intel），支持 macOS 14.0+
 - 玻璃质感图标，贴合 macOS 26（Tahoe）设计语言
+- **Furrow · 工作底稿**界面：暖纸色桌面、左设置右计划的双栏工作底稿，橙色只做信号，保留原有三步整理流程
 
-<p align="center"><img src="docs/ui/01-ready-light.png" alt="文件整理主界面" width="600"></p>
+<p align="center"><img src="docs/ui/07-furrow-native.png" alt="文件整理 · Furrow 工作底稿界面" width="720"></p>
 
+> 当前界面采用 **Furrow · 工作底稿** 主题，取代此前的 Coral · 纸面与墨色。数据模型、文件操作引擎与安全约束保持不变；旧版界面截图仍保留在 `docs/ui/` 中。
+
+
+## 界面设计：Furrow · 工作底稿
+
+这一版把文件整理做成一张摊开的排版工作底稿，参考同名网页概念的字体、配色与节奏：
+
+- **暖纸色桌面**托住两张纸：左侧是带 `form / 01` 标记的「整理设置」，右侧是带 8px 橙色顶边的「执行计划」
+- **左栏是一张排版表单**：步骤用橙色圆形编号 `01 / 02 / 03`、虚线分隔、原生开关与复选框；规则行是查找 → 替换的紧凑输入
+- **右栏是工作底稿**：大号「待整理 / 整理完成」标题、橙色计数徽章、四格统计（移动 / 重命名 / 清理 / 跳过）、编号清单、主操作与进度条
+- **橙色只做信号**：主操作、计数徽章、步骤编号和计划顶边使用 `#FC6B33`；其余是纸色、墨色与细规则线
+- **Red Hat 字体随应用打包**：标题与数字用 Red Hat Display，正文用 Red Hat Text，路径、编号与日志用 Red Hat Mono（SIL OFL）
+- **原生控件与行为优先**：保留确认框、停止、实时日志与安全约束；开关、输入框、按钮仍是 macOS 原生控件，只重做了尺寸、层级与焦点样式
+- 默认窗口 `1280×900`，最小 `1040×720`；左栏设置可滚动，右栏计划清单可滚动，分割条可拖拽调整左右比例
+- **执行记录高度可调**：右栏「执行记录」上方的分隔把手可上下拖动（悬停变为上下箭头光标），拖动时实时调整计划清单与日志区高度，松手后自动记住
 
 ## 功能特性
 
@@ -54,7 +70,8 @@ Release 里的 app 是 ad-hoc 签名（没有 Apple 开发者证书、没有公�
 
 - 版本号自动从 git tag 推导（`v1.0.0` 之后 1 个提交 → `1.0.0.1`，构建号 = 提交数），也可覆盖：
   `VERSION=1.2.3 BUILD_NUMBER=42 ./build.sh`
-- 图标说明：首次构建会用系统 QuickLook 将 `Assets/icon-glass.svg` 渲染为 1024px PNG 并透明化打包；产物缓存于 `build/icon.png` 与 `build/icon-cache/`，源文件不变时后续构建直接复用
+- 字体：`Resources/Fonts/` 内已包含 Furrow 主题使用的 Red Hat Display / Text / Mono 字体与 OFL 许可，构建时复制到 app 的 `Contents/Resources/Fonts`，无需联网
+- 图标说明：首次构建会优先用系统 QuickLook 将 `Assets/icon-glass.svg` 渲染为 1024px PNG；QuickLook 不可用时自动回退到 `sips`。产物缓存于 `build/icon.png` 与 `build/icon-cache/`，源文件不变时后续构建直接复用
 - **图标生成失败不影响构建**：在 SSH / CI 等没有图形会话的环境里 QuickLook 起不来，脚本会打印警告并继续，产出无自定义图标的 app（功能完全一致）
 
 ## 测试
@@ -75,7 +92,10 @@ Sources/
   Models.swift    数据模型：OrganizeOptions / FileOp / OrganizePlan / OrganizeResult
   Steps.swift     三个步骤的纯逻辑：FileTreeScanner / MoveStep / RenameStep / CleanupStep
   Engine.swift    编排器：makePlan（算）/ run（做）/ stream（UI 事件流）
-  AppMain.swift   SwiftUI 界面
+  AppMain.swift   应用模型、窗口入口与运行状态
+  FurrowUI.swift  Furrow · 工作底稿界面（双栏布局、设置表单、计划清单、按钮与日志台）
+  DesignTokens.swift Furrow 配色、字体、圆角与间距常量
+Resources/Fonts/  Red Hat 字体与 OFL 许可
 Tests/            自测（main.swift 过程式断言 + Support.swift 夹具）
 Tools/            图标后处理小工具
 build.sh          一键构建脚本
